@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#f6f7f9">
+<title>感測器測試 · Sensor Diagnostics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --border:#e6e8ec; --border2:#eef0f3;
+    --ink:#111318; --text:#31353d; --muted:#8b909a;
+    --accent:#2f6bff;
+    --ok:#15803d; --ok-bg:rgba(22,163,74,.11);
+    --warn:#b45309; --warn-bg:rgba(217,119,6,.11);
+    --err:#b91c1c; --err-bg:rgba(220,38,38,.09);
+    --idle:#6b7280; --idle-bg:#eef0f3;
+    --mono:'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+    --ui:system-ui,-apple-system,'Segoe UI','Noto Sans TC',Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{background:var(--bg);color:var(--text);font-family:var(--ui);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+  body{min-height:100dvh;max-width:600px;margin:0 auto;padding:22px 16px 44px;}
+
+  /* 標頭 + 可用計數 */
+  .head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px;}
+  .head h1{font-size:19px;font-weight:700;color:var(--ink);letter-spacing:-.2px;}
+  .head .sub{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:2px;margin-top:3px;}
+  .count{text-align:right;flex:none;}
+  .count .big{font-family:var(--mono);font-size:22px;font-weight:600;color:var(--ink);line-height:1;font-variant-numeric:tabular-nums;}
+  .count .lbl{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:1px;margin-top:4px;}
+
+  .banner{display:none;font-size:12px;line-height:1.5;padding:10px 12px;border-radius:9px;margin-bottom:14px;}
+  .banner.show{display:block;}
+  .banner.amber{background:var(--warn-bg);color:var(--warn);border:1px solid rgba(217,119,6,.25);}
+
+  /* 主控 */
+  .btn{width:100%;padding:14px;border:none;border-radius:11px;background:var(--accent);color:#fff;
+    font-family:var(--ui);font-size:15px;font-weight:600;cursor:pointer;transition:filter .15s,background .15s;letter-spacing:.2px;}
+  .btn:hover{filter:brightness(1.04);} .btn:active{filter:brightness(.95);}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
+  .btn.stop{background:var(--ink);}
+  .status{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;color:var(--muted);margin:12px 2px 6px;line-height:1.5;}
+  .status .d{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none;}
+  .status .d.on{background:var(--ok);} .status .d.warn{background:var(--warn);} .status .d.err{background:var(--err);}
+
+  /* 分區標題 */
+  .sec{font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--muted);font-weight:600;
+    margin:20px 2px 8px;display:flex;align-items:center;gap:8px;}
+  .sec::after{content:"";flex:1;height:1px;background:var(--border);}
+
+  /* 卡片 + 感測器列 */
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:2px 16px;}
+  .sensor{padding:14px 0;border-bottom:1px solid var(--border2);}
+  .sensor:last-child{border-bottom:none;}
+  .sensor .top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .sensor .name{font-size:14.5px;font-weight:600;color:var(--ink);}
+  .sensor .id{font-family:var(--mono);font-size:10.5px;color:var(--muted);letter-spacing:.5px;margin-top:2px;}
+  .right{display:flex;align-items:center;gap:10px;flex:none;}
+  .inlineval{font-family:var(--mono);font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;}
+
+  /* 狀態標籤 */
+  .pill{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.2px;padding:4px 9px;border-radius:999px;
+    white-space:nowrap;display:inline-flex;align-items:center;gap:6px;}
+  .pill .d{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none;}
+  .pill.idle{color:var(--idle);background:var(--idle-bg);}
+  .pill.ok{color:var(--ok);background:var(--ok-bg);}
+  .pill.ok .d{animation:blip 1.5s infinite;}
+  .pill.na{color:var(--muted);background:var(--idle-bg);}
+  .pill.warn{color:var(--warn);background:var(--warn-bg);}
+  .pill.err{color:var(--err);background:var(--err-bg);}
+  @keyframes blip{0%,100%{opacity:1;}50%{opacity:.3;}}
+
+  /* 多軸數據（啟用才顯示） */
+  .data{display:none;margin-top:11px;}
+  .sensor.active .data{display:block;}
+  .axes{display:flex;gap:8px;}
+  .ax{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:8px 4px;text-align:center;}
+  .ax .l{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.5px;}
+  .ax .n{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:3px;}
+  .cap{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px;letter-spacing:.3px;}
+
+  .mini{font-family:var(--ui);font-size:12px;font-weight:600;color:var(--accent);background:transparent;
+    border:1px solid var(--border);border-radius:8px;padding:6px 12px;cursor:pointer;transition:background .15s;white-space:nowrap;}
+  .mini:hover{background:var(--bg);} .mini:active{background:var(--border2);}
+  .mini:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  .notes{margin-top:20px;font-size:12px;line-height:1.7;color:var(--muted);padding:0 2px;}
+  .notes b{color:var(--text);font-weight:600;}
+  @media (prefers-reduced-motion:reduce){.pill.ok .d{animation:none;}}
+</style>
+</head>
+<body>
+
+  <header class="head">
+    <div>
+      <h1>感測器測試</h1>
+      <div class="sub">SENSOR DIAGNOSTICS</div>
+    </div>
+    <div class="count"><div class="big" id="cnt">0/11</div><div class="lbl">可用</div></div>
+  </header>
+
+  <div class="banner amber" id="secBanner">需在 HTTPS 環境執行，部分感測器 API 於非安全來源會被停用。</div>
+  <div class="banner amber" id="embedBanner">本頁被內嵌於 iframe，感測器常被封鎖，請直接開啟網址測試。</div>
+
+  <button class="btn" id="startBtn">▶ 開始測試</button>
+  <div class="status"><span class="d" id="stDot"></span><span id="stText">點擊開始，將依序偵測並測試各感測器</span></div>
+
+  <!-- 動作 -->
+  <div class="sec">動作 · MOTION</div>
+  <div class="card">
+    <div class="sensor" id="s_accel">
+      <div class="top">
+        <div><div class="name">加速度計</div><div class="id">accelerometer · m/s²</div></div>
+        <div class="right"><span class="pill idle" id="accel_st"><span class="d"></span>待機</span></div>
+      </div>
+      <div class="data">
+        <div class="axes">
+          <div class="ax"><div class="l">X</div><div class="n" id="ac_x">–</div></div>
+          <div class="ax"><div class="l">Y</div><div class="n" id="ac_y">–</div></div>
+          <div class="ax"><div class="l">Z</div><div class="n" id="ac_z">–</div></div>
+        </div>
+        <div class="cap" id="ac_cap">│a│ = – m/s²</div>
+      </div>
+    </div>
+    <div class="sensor" id="s_gyro">
+      <div class="top">
+        <div><div class="name">陀螺儀</div><div class="id">gyroscope · °/s</div></div>
+        <div class="right"><span class="pill idle" id="gyro_st"><span class="d"></span>待機</span></div>
+      </div>
+      <div class="data">
+        <div class="axes">
+          <div class="ax"><div class="l">α</div><div class="n" id="gy_a">–</div></div>
+          <div class="ax"><div class="l">β</div><div class="n" id="gy_b">–</div></div>
+          <div class="ax"><div class="l">γ</div><div class="n" id="gy_g">–</div></div>
+        </div>
+        <div class="cap" id="gy_cap">│ω│ = – °/s</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方向 -->
+  <div class="sec">方向 · ORIENTATION</div>
+  <div class="card">
+    <div class="sensor" id="s_orient">
+      <div class="top">
+        <div><div class="name">裝置方向</div><div class="id">deviceorientation · °</div></div>
+        <div class="right"><span class="pill idle" id="orient_st"><span class="d"></span>待機</span></div>
+      </div>
+      <div class="data">
+        <div class="axes">
+          <div class="ax"><div class="l">α</div><div class="n" id="or_a">–</div></div>
+          <div class="ax"><div class="l">β</div><div class="n" id="or_b">–</div></div>
+          <div class="ax"><div class="l">γ</div><div class="n" id="or_g">–</div></div>
+        </div>
+        <div class="cap" id="or_cap">絕對方位：–</div>
+      </div>
+    </div>
+    <div class="sensor" id="s_compass">
+      <div class="top">
+        <div><div class="name">電子羅盤</div><div class="id">compass heading</div></div>
+        <div class="right"><span class="inlineval" id="cp_val"></span><span class="pill idle" id="compass_st"><span class="d"></span>待機</span></div>
+      </div>
+    </div>
+    <div class="sensor" id="s_mag">
+      <div class="top">
+        <div><div class="name">磁力計</div><div class="id">magnetometer · µT</div></div>
+        <div class="right"><span class="pill idle" id="mag_st"><span class="d"></span>待機</span></div>
+      </div>
+      <div class="data">
+        <div class="axes">
+          <div class="ax"><div class="l">X</div><div class="n" id="mg_x">–</div></div>
+          <div class="ax"><div class="l">Y</div><div class="n" id="mg_y">–</div></div>
+          <div class="ax"><div class="l">Z</div><div class="n" id="mg_z">–</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 環境 -->
+  <div class="sec">環境 · ENVIRONMENT</div>
+  <div class="card">
+    <div class="sensor" id="s_light">
+      <div class="top">
+        <div><div class="name">環境光</div><div class="id">ambient light · lux</div></div>
+        <div class="right"><span class="inlineval" id="lx_val"></span><span class="pill idle" id="light_st"><span class="d"></span>待機</span></div>
+      </div>
+    </div>
+    <div class="sensor" id="s_prox">
+      <div class="top">
+        <div><div class="name">接近感測</div><div class="id">proximity</div></div>
+        <div class="right"><span class="inlineval" id="px_val"></span><span class="pill idle" id="prox_st"><span class="d"></span>待機</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 裝置 -->
+  <div class="sec">裝置 · DEVICE</div>
+  <div class="card">
+    <div class="sensor" id="s_batt">
+      <div class="top">
+        <div><div class="name">電池</div><div class="id">battery status</div></div>
+        <div class="right"><span class="inlineval" id="bt_val"></span><span class="pill idle" id="batt_st"><span class="d"></span>偵測中</span></div>
+      </div>
+    </div>
+    <div class="sensor" id="s_screen">
+      <div class="top">
+        <div><div class="name">螢幕方向</div><div class="id">screen orientation</div></div>
+        <div class="right"><span class="inlineval" id="sc_val"></span><span class="pill idle" id="screen_st"><span class="d"></span>偵測中</span></div>
+      </div>
+    </div>
+    <div class="sensor" id="s_geo">
+      <div class="top">
+        <div><div class="name">定位</div><div class="id">geolocation · GPS</div></div>
+        <div class="right"><button class="mini" id="geoBtn">測試</button><span class="pill idle" id="geo_st"><span class="d"></span>待測</span></div>
+      </div>
+      <div class="data"><div class="cap" id="geo_cap"></div></div>
+    </div>
+    <div class="sensor" id="s_vib">
+      <div class="top">
+        <div><div class="name">震動</div><div class="id">vibration actuator</div></div>
+        <div class="right"><button class="mini" id="vibBtn">測試</button><span class="pill idle" id="vib_st"><span class="d"></span>待機</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <b>說明</b>：「未支援」代表此裝置／瀏覽器未提供該 API，非本頁問題。數值為即時讀取、僅在本機顯示，不會上傳。
+    iOS 需在跳出的視窗允許「動作與方向」存取；定位與震動需個別點「測試」。
+  </div>
+
+<script>
+(function(){
+  "use strict";
+  var G=9.80665;
+  var $=function(id){return document.getElementById(id);};
+
+  // 追蹤 11 個項目的狀態
+  var TRACK=["accel","gyro","orient","compass","mag","light","prox","batt","screen","geo","vib"];
+  var st={};
+  TRACK.forEach(function(k){ st[k]="idle"; });
+
+  function setPill(key, cls, text){
+    var el=$(key+"_st"); if(!el) return;
+    el.className="pill "+cls;
+    el.innerHTML='<span class="d"></span>'+text;
+    st[key]=cls; updateCount();
+  }
+  function updateCount(){
+    var n=0; TRACK.forEach(function(k){ if(st[k]==="ok") n++; });
+    $("cnt").textContent=n+"/11";
+  }
+  function activate(id){ $(id).classList.add("active"); }
+  function setStatus(cls,text){ $("stDot").className="d"+(cls?" "+cls:""); $("stText").textContent=text; }
+  function f2(v){ return (v>=0?"+":"")+v.toFixed(2); }
+
+  // 環境檢查
+  var secure=window.isSecureContext;
+  var inIframe=false; try{ inIframe=(window.self!==window.top); }catch(e){ inIframe=true; }
+  if(!secure) $("secBanner").classList.add("show");
+  if(inIframe) $("embedBanner").classList.add("show");
+
+  // 開機即可偵測（不需授權）：電池、螢幕方向、震動能力
+  probeBattery(); probeScreen(); probeVibration();
+
+  // ---------- 動作 / 方向：需要授權 + 使用者手勢 ----------
+  var running=false, gotMotion=false, gotOrient=false, gyroSeen=false;
+
+  function start(){
+    if(running){ stop(); return; }
+    if(typeof DeviceMotionEvent==="undefined" && typeof DeviceOrientationEvent==="undefined"){
+      setStatus("err","此瀏覽器不支援動作／方向感測"); return;
+    }
+    var tasks=[];
+    if(typeof DeviceMotionEvent!=="undefined" && typeof DeviceMotionEvent.requestPermission==="function")
+      tasks.push(DeviceMotionEvent.requestPermission());
+    if(typeof DeviceOrientationEvent!=="undefined" && typeof DeviceOrientationEvent.requestPermission==="function")
+      tasks.push(DeviceOrientationEvent.requestPermission());
+
+    if(tasks.length){
+      Promise.all(tasks).then(function(res){
+        if(res.indexOf("granted")>=0) begin();
+        else { setStatus("err","權限被拒，可到 設定 > Safari > 動作與方向存取 開啟"); }
+      }).catch(function(){ setStatus("err","授權失敗，請再點一次"); });
+    } else begin();
+  }
+
+  function begin(){
+    running=true; gotMotion=false; gotOrient=false; gyroSeen=false;
+    $("startBtn").textContent="■ 停止測試"; $("startBtn").classList.add("stop");
+    ["accel","gyro","orient","compass","mag"].forEach(function(k){ setPill(k,"idle","偵測中"); });
+    setStatus("on","測試中 — 請緩慢轉動手機以驗證各軸");
+
+    window.addEventListener("devicemotion", onMotion);
+    window.addEventListener("deviceorientation", onOrient);
+    probeMagnetometer(); probeLight(); probeProximity();
+
+    // 2.6 秒後結算仍無回應者
+    setTimeout(function(){
+      if(!running) return;
+      if(!gotMotion){ setPill("accel","na","未支援"); setPill("gyro","na","未支援"); }
+      else if(!gyroSeen){ setPill("gyro","na","未支援"); }
+      if(!gotOrient){ setPill("orient","na","未支援"); setPill("compass","na","未支援"); }
+      if(!gotMotion && !gotOrient){
+        setStatus("warn", inIframe ? "無感測資料 — 內嵌環境常封鎖，請直接開啟網址"
+                                    : "無感測資料 — 此裝置可能無動作感測器（電腦通常沒有）");
+      }
+    },2600);
+  }
+
+  function stop(){
+    running=false;
+    window.removeEventListener("devicemotion", onMotion);
+    window.removeEventListener("deviceorientation", onOrient);
+    $("startBtn").textContent="▶ 開始測試"; $("startBtn").classList.remove("stop");
+    setStatus("","已停止測試");
+  }
+
+  function onMotion(e){
+    var ag=e.accelerationIncludingGravity, r=e.rotationRate;
+    if(ag && ag.x!==null && ag.x!==undefined){
+      if(!gotMotion){ gotMotion=true; activate("s_accel"); }
+      setPill("accel","ok","運作中");
+      var x=ag.x||0,y=ag.y||0,z=ag.z||0;
+      $("ac_x").textContent=f2(x); $("ac_y").textContent=f2(y); $("ac_z").textContent=f2(z);
+      $("ac_cap").textContent="│a│ = "+Math.sqrt(x*x+y*y+z*z).toFixed(2)+" m/s²";
+    }
+    if(r && r.alpha!==null && r.alpha!==undefined){
+      gyroSeen=true; activate("s_gyro"); setPill("gyro","ok","運作中");
+      var a=r.alpha||0,b=r.beta||0,g=r.gamma||0;
+      $("gy_a").textContent=f2(a); $("gy_b").textContent=f2(b); $("gy_g").textContent=f2(g);
+      $("gy_cap").textContent="│ω│ = "+Math.sqrt(a*a+b*b+g*g).toFixed(1)+" °/s";
+    }
+  }
+
+  function onOrient(e){
+    if(e.alpha===null && e.beta===null && e.gamma===null) return;
+    if(!gotOrient){ gotOrient=true; activate("s_orient"); }
+    setPill("orient","ok","運作中");
+    $("or_a").textContent=(e.alpha!=null?e.alpha.toFixed(0):"–");
+    $("or_b").textContent=(e.beta!=null?e.beta.toFixed(0):"–");
+    $("or_g").textContent=(e.gamma!=null?e.gamma.toFixed(0):"–");
+    $("or_cap").textContent="絕對方位："+(e.absolute?"是":"否（相對）");
+
+    // 羅盤：iOS 用 webkitCompassHeading，其餘由 alpha 推算
+    var heading=null;
+    if(typeof e.webkitCompassHeading==="number") heading=e.webkitCompassHeading;
+    else if(e.alpha!=null) heading=(360-e.alpha)%360;
+    if(heading!=null){
+      setPill("compass","ok","運作中");
+      $("cp_val").textContent=heading.toFixed(0)+"° "+cardinal(heading);
+    }
+  }
+  function cardinal(d){
+    var dirs=["N","NE","E","SE","S","SW","W","NW"];
+    return dirs[Math.round(((d%360)/45))%8];
+  }
+
+  // ---------- Generic Sensor：磁力計 / 環境光 / 接近 ----------
+  function probeMagnetometer(){
+    if(!("Magnetometer" in window)){ setPill("mag","na","未支援"); return; }
+    try{
+      var m=new window.Magnetometer({frequency:10});
+      var to=setTimeout(function(){ if(st.mag!=="ok") setPill("mag","na","未支援"); },3000);
+      m.addEventListener("reading",function(){
+        clearTimeout(to); activate("s_mag"); setPill("mag","ok","運作中");
+        $("mg_x").textContent=(m.x||0).toFixed(1); $("mg_y").textContent=(m.y||0).toFixed(1); $("mg_z").textContent=(m.z||0).toFixed(1);
+      });
+      m.addEventListener("error",function(ev){
+        clearTimeout(to);
+        setPill("mag", (ev&&ev.error&&ev.error.name==="NotAllowedError")?"warn":"na",
+          (ev&&ev.error&&ev.error.name==="NotAllowedError")?"需授權":"未支援");
+      });
+      m.start();
+    }catch(e){ setPill("mag","na","未支援"); }
+  }
+  function probeLight(){
+    if(!("AmbientLightSensor" in window)){ setPill("light","na","未支援"); return; }
+    try{
+      var s=new window.AmbientLightSensor({frequency:5});
+      var to=setTimeout(function(){ if(st.light!=="ok") setPill("light","na","未支援"); },3000);
+      s.addEventListener("reading",function(){
+        clearTimeout(to); setPill("light","ok","運作中");
+        $("lx_val").textContent=Math.round(s.illuminance)+" lux";
+      });
+      s.addEventListener("error",function(ev){
+        clearTimeout(to);
+        setPill("light",(ev&&ev.error&&ev.error.name==="NotAllowedError")?"warn":"na",
+          (ev&&ev.error&&ev.error.name==="NotAllowedError")?"需授權":"未支援");
+      });
+      s.start();
+    }catch(e){ setPill("light","na","未支援"); }
+  }
+  function probeProximity(){
+    if("ondeviceproximity" in window){
+      var to=setTimeout(function(){ if(st.prox!=="ok") setPill("prox","na","未支援"); },3000);
+      window.addEventListener("deviceproximity",function(e){
+        clearTimeout(to); setPill("prox","ok","運作中");
+        $("px_val").textContent=(e.value!=null?e.value.toFixed(1)+" cm":"偵測到");
+      });
+    } else setPill("prox","na","未支援");
+  }
+
+  // ---------- 開機即偵測 ----------
+  function probeBattery(){
+    if(navigator.getBattery){
+      navigator.getBattery().then(function(b){
+        var render=function(){
+          setPill("batt","ok","運作中");
+          $("bt_val").textContent=Math.round(b.level*100)+"%"+(b.charging?" · 充電中":"");
+        };
+        render(); b.addEventListener("levelchange",render); b.addEventListener("chargingchange",render);
+      }).catch(function(){ setPill("batt","na","未支援"); });
+    } else setPill("batt","na","未支援");
+  }
+  function probeScreen(){
+    var read=function(){
+      var t=(screen.orientation&&screen.orientation.type)||
+            (typeof window.orientation==="number"?(Math.abs(window.orientation)===90?"landscape":"portrait"):null);
+      if(!t){ setPill("screen","na","未支援"); return; }
+      setPill("screen","ok","運作中");
+      $("sc_val").textContent=/landscape/.test(t)?"橫向":"直向";
+    };
+    read();
+    if(screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change",read);
+    else window.addEventListener("orientationchange",read);
+  }
+  function probeVibration(){
+    if("vibrate" in navigator) setPill("vib","ok","可用");
+    else setPill("vib","na","未支援");
+  }
+
+  // ---------- 按需測試：定位 / 震動 ----------
+  $("geoBtn").addEventListener("click", function(){
+    if(!navigator.geolocation){ setPill("geo","na","未支援"); return; }
+    setPill("geo","idle","定位中"); activate("s_geo");
+    $("geo_cap").textContent="取得中…";
+    navigator.geolocation.getCurrentPosition(function(pos){
+      var c=pos.coords;
+      setPill("geo","ok","已定位");
+      $("geo_cap").textContent="緯 "+c.latitude.toFixed(5)+"  經 "+c.longitude.toFixed(5)+"  ±"+Math.round(c.accuracy)+"m";
+    }, function(err){
+      var perm=(err.code===1);
+      setPill("geo", perm?"warn":"err", perm?"需授權":"失敗");
+      $("geo_cap").textContent=perm?"權限被拒":"無法取得位置（"+err.message+"）";
+    }, {enableHighAccuracy:true, timeout:10000, maximumAge:0});
+  });
+
+  $("vibBtn").addEventListener("click", function(){
+    if(!("vibrate" in navigator)){ setPill("vib","na","未支援"); return; }
+    var ok=navigator.vibrate([90,50,90,50,140]);
+    setPill("vib", ok?"ok":"warn", ok?"已觸發":"被忽略");
+  });
+
+  $("startBtn").addEventListener("click", start);
+  updateCount();
+})();
+</script>
+</body>
+</html>
